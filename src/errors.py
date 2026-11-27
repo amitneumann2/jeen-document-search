@@ -24,3 +24,7 @@ class EmbeddingError(AppError):
 
 class DatabaseError(AppError):
     """The database could not be reached or a query failed."""
+
+
+class NoResultsError(AppError):
+    """A search returned nothing (empty table, or nothing above the score threshold)."""
