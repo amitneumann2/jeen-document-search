@@ -1,0 +1,14 @@
+# Secrets
+.env
+
+# Local notes (not part of the submission)
+CLAUDE.md
+WORKLOG.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# macOS
+.DS_Store
