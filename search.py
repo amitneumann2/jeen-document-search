@@ -1,7 +1,7 @@
 """Semantic search over indexed document chunks.
 
 Usage:
-    python search.py --query "login issue" [--top-k 5] [--strategy paragraph] [--min-score 0.5]
+    python search.py --query "login issue" [--top-k 5] [--strategy paragraph|fixed|sentence|all] [--min-score 0.5]
 """
 
 import argparse
@@ -14,9 +14,12 @@ from src.embeddings import embed_query
 from src.errors import AppError, NoResultsError
 
 DEFAULT_TOP_K = 5
-# Placeholder until step 8, where the default is chosen by measuring scores of
-# relevant vs. irrelevant queries (see README "Design decisions").
-DEFAULT_MIN_SCORE = 0.0
+# paragraph performed best in our comparison, and searching one strategy avoids the same
+# passage showing up three times (once per strategy). "all" searches every strategy.
+DEFAULT_STRATEGY = "paragraph"
+# Chosen by measurement (scripts/measure_threshold.py): relevant queries scored >= 0.6300,
+# irrelevant ones <= 0.5320, so the default sits at the midpoint (0.581, rounded).
+DEFAULT_MIN_SCORE = 0.58
 PREVIEW_CHARS = 300
 
 
@@ -100,18 +103,20 @@ def main() -> None:
     parser.add_argument("--query", required=True, help="Text to search for")
     parser.add_argument("--top-k", type=_positive_int, default=DEFAULT_TOP_K,
                         help=f"Number of results (default: {DEFAULT_TOP_K})")
-    parser.add_argument("--strategy", choices=list(STRATEGIES), default=None,
-                        help="Only search chunks of this strategy (default: all)")
+    parser.add_argument("--strategy", choices=[*STRATEGIES, "all"], default=DEFAULT_STRATEGY,
+                        help=f"Chunking strategy to search, or 'all' (default: {DEFAULT_STRATEGY})")
     parser.add_argument("--min-score", type=_score, default=DEFAULT_MIN_SCORE,
                         help=f"Minimum similarity 0-1 (default: {DEFAULT_MIN_SCORE})")
     args = parser.parse_args()
 
+    strategy = None if args.strategy == "all" else args.strategy
+
     try:
-        results = search(args.query, args.top_k, args.strategy, args.min_score)
+        results = search(args.query, args.top_k, strategy, args.min_score)
     except AppError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
-    print_results(args.query, results, args.strategy, args.min_score)
+    print_results(args.query, results, strategy, args.min_score)
 
 
 if __name__ == "__main__":
