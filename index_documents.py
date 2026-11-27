@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from src.chunking import STRATEGIES, chunk_text
+from src.config import EMBEDDING_DIM
 from src.db import get_connection, insert_chunks, is_indexed
 from src.embeddings import embed_documents
 from src.errors import AppError
@@ -55,7 +56,7 @@ def index_file(file_path: str, strategy: str) -> None:
         print(f"Split into {len(chunks)} chunks (strategy: {strategy})")
 
         embeddings = embed_documents(chunks)
-        print(f"Created {len(embeddings)} embeddings with Gemini (768 dimensions)")
+        print(f"Created {len(embeddings)} embeddings with Gemini ({EMBEDDING_DIM} dimensions)")
 
         stored = insert_chunks(conn, filename, strategy, file_hash, chunks, embeddings)
         print(f"Stored {stored} chunks in PostgreSQL in {time.time() - started:.1f}s")

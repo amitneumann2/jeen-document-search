@@ -98,7 +98,7 @@ def insert_chunks(conn: psycopg.Connection, filename: str, strategy: str, file_h
         chunks: Chunk texts, in document order.
         embeddings: One vector per chunk, same order.
     Returns:
-        Number of rows inserted.
+        Number of rows actually inserted (rows skipped by ON CONFLICT are not counted).
     Raises:
         DatabaseError: if the insert fails.
     """
@@ -117,9 +117,12 @@ def insert_chunks(conn: psycopg.Connection, filename: str, strategy: str, file_h
                    ON CONFLICT (file_hash, split_strategy, chunk_index) DO NOTHING""",
                 rows,
             )
+            # After executemany, psycopg 3 rowcount is the total across all statements, so
+            # rows skipped by ON CONFLICT are not counted.
+            inserted = cur.rowcount
     except psycopg.Error as e:
         raise DatabaseError(f"Failed to store chunks: {type(e).__name__}") from None
-    return len(rows)
+    return inserted
 
 
 def search_chunks(conn: psycopg.Connection, query_embedding: list[float], top_k: int,
