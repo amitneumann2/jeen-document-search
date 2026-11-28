@@ -5,7 +5,12 @@ Usage (from the repo root, with the project venv active):
     python part2/run_flow.py --flow-id <flow-id> --session-id demo-1 "What is the status of John Smith's request?"
 
 Reads LANGFLOW_API_KEY from .env and never prints it. Prints only the HTTP
-status and the flow's reply text.
+status, the session ID and the flow's reply text.
+
+Each run starts a NEW conversation unless --session-id is given. Without a session
+ID, Langflow would reuse the flow's default session (the flow ID), which holds the
+old Playground history; on 2026-11-28 that history made the Orchestrator copy the
+format of earlier (leaked) replies and answer with its internal handoff text.
 """
 
 import argparse
@@ -14,6 +19,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -28,7 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("message", nargs="?", default="Hi", help='message to send (default: "Hi")')
     parser.add_argument("--flow-id", required=True, help="flow ID (from the flow's URL or API access panel)")
     parser.add_argument("--url", default=DEFAULT_URL, help=f"Langflow base URL (default: {DEFAULT_URL})")
-    parser.add_argument("--session-id", help="keep several messages in one conversation (optional)")
+    parser.add_argument("--session-id", help="continue an existing conversation (default: a new session per run)")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="seconds to wait for the reply")
     return parser.parse_args()
 
@@ -53,9 +59,8 @@ def main() -> int:
         print("Error: LANGFLOW_API_KEY is not set in .env", file=sys.stderr)
         return 1
 
-    payload = {"input_value": args.message, "input_type": "chat", "output_type": "chat"}
-    if args.session_id:
-        payload["session_id"] = args.session_id
+    session_id = args.session_id or f"http-{uuid.uuid4().hex[:8]}"
+    payload = {"input_value": args.message, "input_type": "chat", "output_type": "chat", "session_id": session_id}
     request = urllib.request.Request(
         f"{args.url.rstrip('/')}/api/v1/run/{args.flow_id}?stream=false",
         data=json.dumps(payload).encode(),
@@ -80,6 +85,7 @@ def main() -> int:
         return 1
 
     print(f"HTTP {status}")
+    print(f"Session: {session_id}")
     reply = extract_reply(json.loads(body))
     print(f"Reply: {reply}" if reply else "Reply: (no chat output in the response)")
     return 0

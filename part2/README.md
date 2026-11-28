@@ -1,13 +1,38 @@
 # Part 2: Multi-Agent Flow in Langflow (supporting code)
 
-The flow itself is built in the Langflow UI. This folder holds the code it depends on:
+The flow was built in the Langflow UI and exported to `flow/customer_support_flow.json`. This folder holds the
+flow and the code it depends on:
 
 ```
 part2/
-├── sql/setup.sql               # support_requests table + 5 sample rows + read-only role langflow_ro
-├── components/gmail_sender.py  # custom Langflow component / agent tool: send_email(to, subject, body)
-└── tests/test_gmail_sender.py  # checks for the component (SMTP mocked; optional live login test)
+├── flow/customer_support_flow.json  # the exported flow (no secrets: only Global Variable names)
+├── sql/setup.sql                    # support_requests table + 5 sample rows + read-only role langflow_ro
+├── components/gmail_sender.py       # custom Langflow component / agent tool: send_email(to, subject, body)
+├── tests/test_gmail_sender.py       # checks for the component (SMTP mocked; optional live login test)
+└── run_flow.py                      # runs the flow over HTTP POST
 ```
+
+## The flow
+
+```
+Chat Input → Orchestrator Agent → Chat Output
+                 ├─ tool: analysis_agent  (Analysis Agent) ── tool: run_sql_query (SQL Database, read-only role)
+                 └─ tool: response_agent  (Response Agent) ── tool: send_email    (Gmail Sender)
+```
+
+The two sub-agents are in Tool Mode, so the Orchestrator calls them as tools and only the ones a message needs run.
+A greeting goes straight to the Response Agent. A data question goes to Analysis (SQL) and then Response.
+An email request goes to Analysis, then Response, which calls Gmail.
+
+| Agent | Model (Google Generative AI) | Tools |
+|---|---|---|
+| Orchestrator Agent | `gemini-3-flash-preview` | `analysis_agent`, `response_agent` |
+| Analysis Agent | `gemini-3.1-flash-lite` | `run_sql_query` |
+| Response Agent | `gemini-3.5-flash-lite` | `send_email` |
+
+Each agent uses a different model because the free tier limits requests per model (see Known limitations).
+All three agents have *Current Date* off and the API Key field empty. They use the `GOOGLE_API_KEY` Global
+Variable.
 
 Tested with Langflow 1.13.4 (separate venv, with `psycopg2-binary` installed) and the Docker database from Part 1.
 
@@ -32,16 +57,16 @@ read-only access instead of relying on the prompt.
 ## 2. Start Langflow
 
 ```bash
-LANGFLOW_SSRF_ALLOWED_HOSTS=localhost \
-LANGFLOW_COMPONENTS_PATH="$PWD/part2/components" \
-~/jeen-langflow/.venv/bin/langflow run
+LANGFLOW_SSRF_ALLOWED_HOSTS=localhost ~/jeen-langflow/.venv/bin/langflow run
 ```
 
 - `LANGFLOW_SSRF_ALLOWED_HOSTS=localhost`: Langflow's SSRF protection blocks database URLs that point to
   `localhost` / `127.0.0.1` by default. This allowlists only the `localhost` hostname and keeps the protection on.
   Write `localhost` in the URL, not `127.0.0.1`.
-- `LANGFLOW_COMPONENTS_PATH` makes **Gmail Sender** appear in the sidebar (category "components").
-  Alternative: paste `gmail_sender.py` into a *Custom Component* node's code editor.
+- Gmail Sender is a pasted custom component: its code is already inside the flow JSON. To add it to a new flow,
+  drag a *Custom Component* node onto the canvas, open its code editor (**Code**) and paste the full contents of
+  `components/gmail_sender.py`. After changing the file, paste it again: the node keeps its own copy of the code.
+  (`LANGFLOW_COMPONENTS_PATH` isn't used: in our setup it caused a 500 error on start.)
 
 ## 3. Global Variables (Settings → Global Variables)
 
@@ -50,17 +75,31 @@ LANGFLOW_COMPONENTS_PATH="$PWD/part2/components" \
 | `GMAIL_ADDRESS` | Credential | the sending Gmail address |
 | `GMAIL_APP_PASSWORD` | Credential | a 16-character [Google App Password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification) |
 | `DEMO_RECIPIENT` | Credential | inbox that receives every email in demo mode |
+| `GOOGLE_API_KEY` | Credential | a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (also set by Settings → Model Providers → Google) |
 | `SUPPORT_DB_URL` | **Generic** | `postgresql+psycopg2://langflow_ro:<password>@localhost:5433/jeen_docs` |
 
-- Gmail Sender's three fields default to these variable names, so they connect automatically. Create the
-  variables before running the flow; Langflow stops with "variable not found" if one is missing.
+- Create the variables before running the flow; Langflow stops with "variable not found" if one is missing.
+- A *newly pasted* Gmail Sender node fills its three fields with these variable names automatically. In the
+  exported JSON, though, Langflow saved the three password fields empty, so after an **import** you must link
+  them yourself (next section).
 - In the **SQL Database** component, open the globe icon on *Database URL* and pick `SUPPORT_DB_URL`.
   It has to be **Generic**: in 1.13.4 a Credential variable reaches this field as a masked `SecretStr`, and the
   component rejects it ("Expected string or URL object"). Either way, the flow JSON stores only the variable name.
 - The password generated by `secrets.token_urlsafe` contains only URL-safe characters, so it can go into the
   URL as is. A password containing `@ : / %` would have to be percent-encoded.
 
-## 4. Gmail Sender tool
+## 4. Import the flow
+
+1. Run the database setup (section 1), start Langflow (section 2) and create the Global Variables (section 3).
+2. On the Langflow home page: **Upload a flow** (or drag the file in) → `part2/flow/customer_support_flow.json`.
+3. **Gmail Sender** node: in *Gmail Address*, *Gmail App Password* and *Demo Recipient*, click the globe icon and
+   pick `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` and `DEMO_RECIPIENT`.
+4. **SQL Database** node: check that *Database URL* shows `SUPPORT_DB_URL`. It was exported as a variable
+   reference.
+5. Each Agent: check that the model is set as in the table above. Leave *API Key* empty.
+6. Open the **Playground** and send `Hi`.
+
+## 5. Gmail Sender tool
 
 In Tool Mode the agent sees one tool, `send_email(to, subject, body)`. The component's description tells the
 agent when to use it. The credentials come from the Global Variables and are never tool arguments.
@@ -82,7 +121,7 @@ Run the checks with the Langflow venv's Python:
 ~/jeen-langflow/.venv/bin/python part2/tests/test_gmail_sender.py --live   # + real Gmail login with fake credentials
 ```
 
-## 5. Run the flow over HTTP POST
+## 6. Run the flow over HTTP POST
 
 `part2/run_flow.py` sends one chat message to the flow, the API equivalent of a Playground message. It reads
 `LANGFLOW_API_KEY` from `.env` (create it in Langflow under Settings → API Keys), never prints it, and prints only
@@ -94,5 +133,25 @@ python part2/run_flow.py --flow-id <flow-id> "Hi"
 python part2/run_flow.py --flow-id <flow-id> --session-id demo-1 "What is the status of John Smith's request?"
 ```
 
-`--session-id` keeps several messages in one conversation. `--url` defaults to `http://localhost:7860`, and
+Each run starts a new conversation (the script prints its `Session:` ID); pass `--session-id` to continue one. Without a session ID Langflow would reuse the flow's default session, which holds the Playground history. `--url` defaults to `http://localhost:7860`, and
 `--timeout` (default 300 s) gives slow agent runs time to finish.
+
+## 7. Known limitations
+
+- **Duplicate reply display.** In Langflow 1.13.4 the final reply often appears twice in one bubble. Nested agents
+  cause this: the Agent component collects model events from the whole run, including the sub-agent running as a
+  tool, so the Response Agent's text is appended to the Orchestrator's copy. The Agent's output text is already
+  doubled, so a Parser / Type Convert step after it doesn't help. The *Stream* toggle is ignored too: the Agent
+  always streams in 1.13.4. The routing and tool calls are correct (see Traces). The only fix that keeps the flow
+  as it is would be a patch to Langflow itself (`lfx/base/agents/events.py`), which this project doesn't apply.
+- **Gemini free-tier quota: 20 requests per day per model per project.** One message makes about 3–7 model calls
+  (for example, an email request: Orchestrator 3, Analysis 2, Response 2). The Orchestrator runs on every message,
+  so its model runs out first: one model gives about 6–7 Orchestrator messages a day. Langflow gives the Google
+  client no timeout and LangChain's default of 6 retries, so a 429 (quota) or 503 (model overloaded) looks like a
+  silent hang of several minutes rather than an error. Fixes: wait for the daily reset, switch the agent's model, or
+  use a key from another Google project.
+- **The trace shows the database URL.** `SUPPORT_DB_URL` has to be a Generic variable, so the SQL Database span in
+  Traces shows its value, including the read-only role's password. The role can only read `support_requests`.
+- **Agent output depends on the model.** With a long, polluted chat history, the Orchestrator once answered with
+  its internal handoff text instead of calling `response_agent`. `run_flow.py` therefore starts a new session on
+  every run.
