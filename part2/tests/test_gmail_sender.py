@@ -1,5 +1,8 @@
 """Checks for the Gmail Sender component, without the Langflow UI.
 
+The component is loaded with Langflow's own code loader (as when it is pasted into
+a Custom Component node), so these checks cover the code path the flow really runs.
+
 Run with the Langflow venv's Python (it has `lfx` installed):
     ~/jeen-langflow/.venv/bin/python part2/tests/test_gmail_sender.py          # offline, SMTP mocked
     ~/jeen-langflow/.venv/bin/python part2/tests/test_gmail_sender.py --live   # + real Gmail login with fake credentials
@@ -17,8 +20,13 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "components"))
-from gmail_sender import GmailSender  # noqa: E402
+from lfx.custom.eval import eval_custom_component_code  # noqa: E402
+
+# Load the component exactly the way Langflow loads pasted code. A plain `import`
+# would hide loader-only bugs: Langflow drops top-level try/except blocks, which
+# once caused "NameError: CA_FILE" in the flow while a normal import worked.
+COMPONENT_CODE = (Path(__file__).resolve().parents[1] / "components" / "gmail_sender.py").read_text()
+GmailSender = eval_custom_component_code(COMPONENT_CODE)
 
 FAKE_SENDER = "sender@example.com"
 FAKE_DEMO = "demo-inbox@example.com"

@@ -19,15 +19,6 @@ from lfx.custom.custom_component.component import Component
 from lfx.io import MessageTextInput, MultilineInput, Output, SecretStrInput
 from lfx.schema.message import Message
 
-try:
-    # python.org Python on macOS ships without system CA certificates, so TLS
-    # verification of smtp.gmail.com fails. certifi (installed with Langflow) has them.
-    import certifi
-
-    CA_FILE = certifi.where()
-except ImportError:
-    CA_FILE = None  # fall back to the system's default certificates
-
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465  # implicit SSL (SMTP_SSL), as opposed to 587 + STARTTLS
 SMTP_TIMEOUT_SECONDS = 15
@@ -49,6 +40,22 @@ def _plain(value) -> str:
     if hasattr(value, "get_secret_value"):
         value = value.get_secret_value()
     return str(value).strip()
+
+
+def _ca_file() -> str | None:
+    """Return the path of certifi's CA bundle, or None to use the system default.
+
+    python.org Python on macOS ships without system CA certificates, so TLS
+    verification of smtp.gmail.com fails; certifi (installed with Langflow) has them.
+    This is a function on purpose: when Langflow loads pasted component code it keeps
+    only top-level imports, classes, functions and plain assignments. A top-level
+    try/except is dropped, which caused "NameError: CA_FILE" inside Langflow.
+    """
+    try:
+        import certifi
+    except ImportError:
+        return None
+    return certifi.where()
 
 
 def _is_valid_email(address: str) -> bool:
@@ -205,7 +212,7 @@ class GmailSender(Component):
 
         # 4. Send, translating each failure into an actionable message.
         try:
-            context = ssl.create_default_context(cafile=CA_FILE)  # certificate checks stay ON
+            context = ssl.create_default_context(cafile=_ca_file())  # certificate checks stay ON
             with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS, context=context) as smtp:
                 try:
                     smtp.login(sender, app_password)
