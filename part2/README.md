@@ -81,3 +81,18 @@ Run the checks with the Langflow venv's Python:
 ~/jeen-langflow/.venv/bin/python part2/tests/test_gmail_sender.py          # 18 checks, SMTP mocked
 ~/jeen-langflow/.venv/bin/python part2/tests/test_gmail_sender.py --live   # + real Gmail login with fake credentials
 ```
+
+## 5. Run the flow over HTTP POST
+
+`part2/run_flow.py` sends one chat message to the flow, the API equivalent of a Playground message. It reads
+`LANGFLOW_API_KEY` from `.env` (create it in Langflow under Settings → API Keys), never prints it, and prints only
+the HTTP status and the reply. The flow ID is in the flow's URL, or under *Share → API access*.
+
+```bash
+source .venv/bin/activate
+python part2/run_flow.py --flow-id <flow-id> "Hi"
+python part2/run_flow.py --flow-id <flow-id> --session-id demo-1 "What is the status of John Smith's request?"
+```
+
+`--session-id` keeps several messages in one conversation. `--url` defaults to `http://localhost:7860`, and
+`--timeout` (default 300 s) gives slow agent runs time to finish.
